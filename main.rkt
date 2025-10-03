@@ -83,6 +83,44 @@
   (reverse (filter-map weak-box-value globals)))
 
 (define (make-global name init help valid? string->value [more-commands '()])
+  ;; Validate name parameter
+  (unless (symbol? name)
+    (raise-argument-error 'make-global
+                          "symbol?"
+                          0
+                          name init help valid? string->value more-commands))
+  
+  ;; Validate help parameter
+  (unless (or (string? help) 
+              (and (list? help) 
+                   (andmap string? help)))
+    (raise-argument-error 'make-global
+                          "(or/c string? (listof string?))"
+                          2
+                          name init help valid? string->value more-commands))
+  
+  ;; Validate valid? parameter
+  (unless (procedure? valid?)
+    (raise-argument-error 'make-global
+                          "procedure?"
+                          3
+                          name init help valid? string->value more-commands))
+  
+  ;; Validate string->value parameter
+  (unless (procedure? string->value)
+    (raise-argument-error 'make-global
+                          "procedure?"
+                          4
+                          name init help valid? string->value more-commands))
+  
+  ;; Validate more-commands parameter
+  (unless (and (list? more-commands)
+               (andmap string? more-commands))
+    (raise-argument-error 'make-global
+                          "(listof string?)"
+                          5
+                          name init help valid? string->value more-commands))
+  
   (define g
     (global name
             init
@@ -95,9 +133,19 @@
 
 ;; Helper to avoid typing the name twice (and ensure consistency).
 ;; Use `make-global` to have more flexibility on the variable name and the command-line name.
-(define-simple-macro (define-global var:id init help valid? string->value (~optional more-commands))
-  (define var
-    (make-global 'var init help valid? string->value (~? more-commands))))
+(define-syntax (define-global stx)
+  (syntax-parse stx
+    [(_ var:id init help:expr valid?:expr string->value:expr)
+     #'(define var
+         (make-global 'var init help valid? string->value))]
+    [(_ var:id init help:expr valid?:expr string->value:expr more-commands:expr)
+     #'(define var
+         (make-global 'var init help valid? string->value more-commands))]
+    [_
+     (raise-syntax-error 
+      'define-global
+      "expected (define-global id init-value help-string valid?-proc string->value-proc [more-commands-list])"
+      stx)]))
 
 (define (globals->assoc [globals (get-globals)])
   (map (λ (g) (cons (global-name g) (g)))
