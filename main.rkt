@@ -93,11 +93,27 @@
   (add-global! g)
   g)
 
+(define (make-global-with-checks caller name init help valid? string->value [more-commands '()])
+  (unless (or (string? help)
+              (and (list? help) (andmap string? help)))
+    (raise-argument-error caller "(or/c string? (listof string?))" help))
+  (unless (procedure? valid?)
+    (raise-argument-error caller "procedure?" valid?))
+  (unless (procedure? string->value)
+    (raise-argument-error caller "procedure?" string->value))
+  (unless (and (list? more-commands) (andmap string? more-commands))
+    (raise-argument-error caller "(listof string?)" more-commands))
+  (make-global name init help valid? string->value more-commands))
+
 ;; Helper to avoid typing the name twice (and ensure consistency).
 ;; Use `make-global` to have more flexibility on the variable name and the command-line name.
-(define-simple-macro (define-global var:id init help valid? string->value (~optional more-commands))
-  (define var
-    (make-global 'var init help valid? string->value (~? more-commands))))
+(define-syntax-parser define-global
+  [(_ var:id init help valid? string->value)
+   #'(define var
+       (make-global-with-checks 'define-global 'var init help valid? string->value))]
+  [(_ var:id init help valid? string->value more-commands)
+   #'(define var
+       (make-global-with-checks 'define-global 'var init help valid? string->value more-commands))])
 
 (define (globals->assoc [globals (get-globals)])
   (map (λ (g) (cons (global-name g) (g)))
