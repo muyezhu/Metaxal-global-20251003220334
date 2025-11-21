@@ -1,6 +1,7 @@
 #lang racket/base
 (require (for-syntax racket/base
-                     racket/syntax)
+                     racket/syntax
+                     syntax/parse)
          racket/contract/base
          racket/format
          racket/list
@@ -8,7 +9,7 @@
          racket/port
          racket/string
          text-table
-         syntax/parse/define)
+         syntax/parse)
 
 (provide define-global
          define-global:boolean
@@ -22,15 +23,10 @@
          with-globals
 
          global?
-         
+
+         make-global
+
          (contract-out
-          [make-global (->* [symbol?
-                             any/c
-                             (or/c string? (listof string?))
-                             procedure?
-                             procedure?]
-                            [(listof string?)]
-                            global?)]
           [global-name              (-> global? any)]
           [global-help              (-> global? any)]
           [global-valid?            (-> global? any)]
@@ -82,7 +78,29 @@
 (define (get-globals)
   (reverse (filter-map weak-box-value globals)))
 
-(define (make-global name init help valid? string->value [more-commands '()])
+(define (list-of-strings? v)
+  (and (list? v) (andmap string? v)))
+
+(define (help-value? v)
+  (or (string? v) (list-of-strings? v)))
+
+(define (make-global name init help valid? string->value
+                     [more-commands '()]
+                     #:who [who 'make-global])
+  (unless (symbol? name)
+    (raise-argument-error who "symbol?" name))
+  (unless (help-value? help)
+    (raise-arguments-error who
+                           "help argument must be a string or list of strings"
+                           "given" help))
+  (unless (procedure? valid?)
+    (raise-argument-error who "procedure?" valid?))
+  (unless (procedure? string->value)
+    (raise-argument-error who "procedure?" string->value))
+  (unless (list-of-strings? more-commands)
+    (raise-arguments-error who
+                           "more-commands must be a list of strings"
+                           "given" more-commands))
   (define g
     (global name
             init
@@ -95,9 +113,14 @@
 
 ;; Helper to avoid typing the name twice (and ensure consistency).
 ;; Use `make-global` to have more flexibility on the variable name and the command-line name.
-(define-simple-macro (define-global var:id init help valid? string->value (~optional more-commands))
-  (define var
-    (make-global 'var init help valid? string->value (~? more-commands))))
+(define-syntax (define-global stx)
+  (syntax-parse stx
+    [(_ var:id init help valid? string->value)
+     #'(define var
+         (make-global 'var init help valid? string->value #:who 'define-global))]
+    [(_ var:id init help valid? string->value more-commands:expr)
+     #'(define var
+         (make-global 'var init help valid? string->value more-commands #:who 'define-global))]))
 
 (define (globals->assoc [globals (get-globals)])
   (map (λ (g) (cons (global-name g) (g)))
